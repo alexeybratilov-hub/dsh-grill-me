@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Grill me — automatic interview after every request",
+    "description": "Start-gated auto interview: after every direct request, side-effecting tools are denied until the grill-me interview runs — frontier questions through the grill_me card with a recommended option, alternatives and free-form answers, or grill_me({frontierEmpty:true}) for trivial requests. Read-only inspection stays open; /grill-me off mutes the gate for the session."
+  }
+}

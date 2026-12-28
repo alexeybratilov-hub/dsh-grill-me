@@ -1,0 +1,4 @@
+# dsh-grill-me: soft advisory grill/grilling prompt + runtime skills. No tools.guard, no hard approval gate.
+- insert:
+    - id: grill-me
+      name: 'dsh-grill-me'

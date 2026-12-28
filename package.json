@@ -1,0 +1,49 @@
+{
+  "name": "dsh-grill-me",
+  "version": "1.4.1",
+  "private": true,
+  "description": "Automatic 'grill me' plugin for DSH: after every direct user request a per-turn start gate forces grill_me (or frontierEmpty:true when fully specified) to be the first tool call. The card is non-blocking and returns pending; answers arrive by follow-up, so long user replies do not hit the run_code timeout. /grill-me off mutes the gate for the session.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "skills",
+    "references",
+    "locale/en.json",
+    "locale/ru.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE",
+    "tests/plugin.test.mjs",
+    "INSTALL.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/plugin.test.mjs",
+    "check": "node --check index.js && node --test tests/plugin.test.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexeybratilov-hub/dsh-grill-me.git"
+  },
+  "homepage": "https://github.com/alexeybratilov-hub/dsh-grill-me#readme",
+  "bugs": {
+    "url": "https://github.com/alexeybratilov-hub/dsh-grill-me/issues"
+  }
+}
