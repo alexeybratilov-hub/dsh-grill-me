@@ -18,11 +18,17 @@
  */
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import {
+  CapabilityPool, LAZY_BASE_PROMPT, CAPABILITY_SECTION_NAME, CAPABILITY_SECTION_ORDER,
+  ROUTER_TOOL_NAME, CATALOG_TOOL_NAME, LOAD_SKILL_TOOL_NAME, LOAD_PLUGIN_TOOL_NAME,
+  isLazyPreset, isAffirmativeFinal, phasePrompt, finalFollowupText,
+  createRouteTool, createCatalogTool, createLoadSkillTool, createLoadPluginTool,
+} from './capability-pool.js'
 
 export const name = 'grill-me'
 export const inject = ['systemPrompt']
 export const PLUGIN_ID = 'dsh-grill-me'
-export const VERSION = '1.4.1'
+export const VERSION = '2.0.0'
 export const SECTION_NAME = 'workflow:grill-me'
 export const SECTION_ORDER = 710
 export const ACTIVE_SECTION_NAME = 'workflow:grill-me:active'
@@ -37,6 +43,7 @@ export const CARD_TOOL_NAME = 'grill_me'
 export const GRILL_ANSWER_SOURCE = 'grill-me-answer'
 export const CARD_TOOL_DESCRIPTION =
   'Ask the current grill-me frontier as an interactive card in one call, or declare the frontier empty when the request is already fully specified. ' +
+  'In the capability-pool preset, after route_request(decision:"interview"): use normal rounds while the design tree is open, then a FINAL round with { final:true, plan:"<task plan>", pool:{skills:[...],plugins:[...],tools:[...]}, questions:[<confirmation question>] } (a default confirmation question is added when questions is empty). The pool unlocks only after the user confirms that final card. ' +
   'Call it as the FIRST tool after each new direct user request: the per-turn grill gate blocks every other tool except run_code transport and ask_user_question until grill_me runs. ' +
   'The tool returns immediately with status "pending" after showing the card; finish the turn with a short note, do not call other tools, and wait. The user\'s answers arrive later as a follow-up message in this same session, and the gate opens automatically then. ' +
   'For questions, pass every question of this round; each question carries a title, question, recommended answer and concise options. ' +
@@ -173,8 +180,9 @@ export const GRILL_CARD_PENDING_DENIAL = 'Grill-me gate: the grill_me card is al
  * and /grill-me off disables the gate for that session.
  */
 export class GrillGate {
-  constructor(modes) {
+  constructor(modes, ctx) {
     this.modes = modes || new WeakMap()
+    this.ctx = ctx
     this.states = new WeakMap()
   }
 
@@ -190,6 +198,11 @@ export class GrillGate {
   /** New direct user message: abort the previous card and close the gate unless muted, ineligible or a stop phrase. */
   onUserMessage(session, event) {
     if (!session || !event || event.type !== 'user/message') return
+    if (isLazyPreset(session, this.ctx)) {
+      const lazyKind = event.data && event.data.source && event.data.source.kind
+      if (lazyKind === 'user') this.cancelPendingCard(session)
+      return
+    }
     const data = event.data
     const kind = data && data.source && data.source.kind
     if (kind !== 'user') {
@@ -273,7 +286,7 @@ export class GrillGate {
     if (!exec || typeof exec.name !== 'string') return undefined
     const session = exec.agent && exec.agent.session
     if (!session || !this.isPending(session)) return undefined
-    if (this.modes.get(session) === 'off' || !isOrdinaryTopLevel(session)) return undefined
+    if (this.modes.get(session) === 'off' || !isOrdinaryTopLevel(session) || isLazyPreset(session, this.ctx)) return undefined
     const state = this.stateFor(session)
     if (state.awaitingCard) {
       // run_code stays callable as the PTC transport: without it the model
@@ -406,7 +419,7 @@ export function formatGrillAnswers(questions, answer) {
   ].join('\n')
 }
 
-export function createGrillCardTool(ctx, modes, gate) {
+export function createGrillCardTool(ctx, modes, gate, pool) {
   const activeGate = gate || new GrillGate(modes || new WeakMap())
   return {
     name: CARD_TOOL_NAME,
@@ -426,6 +439,24 @@ export function createGrillCardTool(ctx, modes, gate) {
         understanding: {
           type: 'string',
           description: 'For frontierEmpty=true: one sentence stating how you understand the request and what you will do.',
+        },
+        final: {
+          type: 'boolean',
+          description: 'Capability-pool preset only: mark the final round that presents the task plan and the capability pool for explicit user confirmation. Requires plan and pool.',
+        },
+        plan: {
+          type: 'string',
+          description: 'For final=true: the task plan (goals, steps, acceptance) shown to the user and used as the session plan.',
+        },
+        pool: {
+          type: 'object',
+          description: 'For final=true: capabilities to unlock after user confirmation: skills (exact names), plugins (installed bundle ids) and optional explicit tool names.',
+          properties: {
+            skills: { type: 'array', items: { type: 'string' } },
+            plugins: { type: 'array', items: { type: 'string' } },
+            tools: { type: 'array', items: { type: 'string' } },
+          },
+          additionalProperties: false,
         },
         questions: {
           type: 'array',
@@ -499,6 +530,40 @@ export function createGrillCardTool(ctx, modes, gate) {
       if (modes && session && modes.get(session) === 'off') {
         return { status: 'unavailable', message: 'grill_me выключен для этой сессии командой /grill-me off. Не задавай карточку; коротко заверши ответ.', answers: [] }
       }
+      const lazy = !!(pool && session && pool.isLazy(session))
+      let lazyState = null
+      let finalInfo = null
+      if (lazy) {
+        lazyState = pool.stateFor(session)
+        if (lazyState.phase === 'routing') {
+          return { status: 'invalid', message: 'grill_me: сначала вызови route_request({ decision: "interview", understanding, reason }). Интервью недоступно до классификации запроса.', answers: [] }
+        }
+        if (args && args.final === true) {
+          const plan = String(args.plan || '').trim()
+          if (!plan) {
+            return { status: 'invalid', message: 'grill_me: для final:true нужен непустой plan (план задач).', answers: [] }
+          }
+          const snapshot = await pool.refresh(agent, exec && exec.signal)
+          const validation = pool.validatePool(args.pool, snapshot)
+          if (!validation.ok) {
+            return { status: 'invalid', message: 'grill_me: пул не прошёл проверку по лёгкому слою — ' + validation.errors.join('; ') + '. Исправь pool (точные имена из list_capabilities) и повтори финальную карточку.', answers: [] }
+          }
+          finalInfo = { plan, validation }
+          const hasQuestions = Array.isArray(args.questions) && args.questions.length > 0
+          if (!hasQuestions) {
+            args = {
+              ...args,
+              questions: [{
+                id: 'confirm',
+                title: 'Подтверждение пула',
+                question: 'Подтвердить план задач и пул инструментов/скиллов? После подтверждения пул будет разблокирован для этой сессии.',
+                recommendation: 'Да, приступай',
+                options: [{ label: 'Нет, скорректировать', description: 'Пул останется заблокированным; модель уточнит изменения.' }],
+              }],
+            }
+          }
+        }
+      }
       if (args && args.frontierEmpty === true) {
         activeGate.satisfy(session)
         const understanding = String(args.understanding || '').trim()
@@ -535,7 +600,19 @@ export function createGrillCardTool(ctx, modes, gate) {
         try {
           const answer = await ctx.userQuestions.ask({ questions, agent, signal: abort.signal })
           if (abort.signal.aborted) return
-          const text = formatGrillAnswers(questions, answer)
+          let text = formatGrillAnswers(questions, answer)
+          if (finalInfo && lazyState && pool) {
+            const rows = extractGrillAnswers(questions, answer)
+            const confirmed = isAffirmativeFinal(rows)
+            if (confirmed) {
+              pool.applyPool(lazyState, finalInfo.plan, finalInfo.validation.pool, finalInfo.validation.resolvedTools)
+            }
+            text = finalFollowupText(questions, answer, {
+              confirmed,
+              tools: confirmed ? finalInfo.validation.resolvedTools : [],
+              skills: confirmed ? finalInfo.validation.pool.skills : [],
+            }, formatGrillAnswers)
+          }
           if (typeof agent.followup === 'function') {
             try {
               agent.followup({
@@ -627,24 +704,50 @@ export function apply(ctx) {
     throw new TypeError('dsh-grill-me: systemPrompt.section is required')
   }
   const modes = new WeakMap()
-  const gate = new GrillGate(modes)
-  systemPrompt.section({ name: SECTION_NAME, order: SECTION_ORDER, text: SYSTEM_GUIDANCE, interpolate: false })
+  const gate = new GrillGate(modes, ctx)
+  const pool = new CapabilityPool({ ctx, modes, gate, formatter: formatGrillAnswers })
+  // Auto-build the light-layer snapshot on load; refreshed again on user turns and on list_capabilities.
+  void pool.refresh(undefined, undefined).catch(() => {})
+  systemPrompt.section({
+    name: SECTION_NAME,
+    order: SECTION_ORDER,
+    text: (context) => {
+      const session = context && context.agent && context.agent.session
+      return isLazyPreset(session, ctx) ? '' : SYSTEM_GUIDANCE
+    },
+    interpolate: false,
+  })
   systemPrompt.section({
     name: ACTIVE_SECTION_NAME,
     order: ACTIVE_SECTION_ORDER,
     text: (context) => {
       const session = context && context.agent && context.agent.session
+      if (isLazyPreset(session, ctx)) return ''
       return isGrillActive(session, modes) ? ACTIVE_INTERVIEW_PROMPT : ''
     },
     interpolate: false,
   })
+  systemPrompt.section({
+    name: CAPABILITY_SECTION_NAME,
+    order: CAPABILITY_SECTION_ORDER,
+    text: (context) => {
+      const session = context && context.agent && context.agent.session
+      if (!session || !pool.isEnabled(session)) return ''
+      return LAZY_BASE_PROMPT + '\n\n' + phasePrompt(pool.stateFor(session))
+    },
+    interpolate: false,
+  })
   if (typeof ctx.on === 'function') {
-    ctx.on('session/event', (session, event) => gate.onUserMessage(session, event), { global: true })
+    ctx.on('session/event', (session, event) => {
+      pool.onUserMessage(session, event)
+      gate.onUserMessage(session, event)
+    }, { global: true })
     ctx.on('tools/result', (exec, result) => gate.onToolResult(exec, result), { global: true })
     ctx.on('session/disposed', (session) => {
       if (!session) return
       gate.cancelPendingCard(session)
       gate.states.delete(session)
+      pool.states.delete(session)
     }, { global: true })
   }
   if (typeof ctx.inject !== 'function') return
@@ -655,12 +758,16 @@ export function apply(ctx) {
       : typeof ctx.effect === 'function'
         ? ctx.effect.bind(ctx)
         : (fn) => fn()
-    effect(() => scope.tools.guard((exec) => gate.denial(exec)))
+    effect(() => scope.tools.guard((exec) => gate.denial(exec) || pool.denial(exec)))
   })
   ctx.inject(['tools', 'userQuestions'], (scope) => {
     if (!scope || !scope.tools || typeof scope.tools.register !== 'function') return
     if (!scope.userQuestions || typeof scope.userQuestions.ask !== 'function') return
-    scope.tools.register(createGrillCardTool(scope, modes, gate))
+    scope.tools.register(createGrillCardTool(scope, modes, gate, pool))
+    scope.tools.register(createRouteTool(pool))
+    scope.tools.register(createCatalogTool(pool))
+    scope.tools.register(createLoadSkillTool(pool))
+    scope.tools.register(createLoadPluginTool(pool))
   })
   ctx.inject(['skills'], (scope) => {
     const skills = scope && scope.skills

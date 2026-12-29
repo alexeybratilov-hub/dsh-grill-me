@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2.0.0 — 2026-12-30
+
+- Capability Pool mode for the new `capability-pool` preset: `route_request` first, `list_capabilities` light layer, hard per-session allowlist, final `grill_me({final, plan, pool})` confirmation card, on-demand expansion via `load_skill`/`load_plugin` with reasons appended to the plan.
+- Light-layer snapshot auto-built from live registries into `~/.dsh/plugin-data/dsh-grill-me/capability-catalog.json` + `capability-map.md`.
+- Legacy presets keep the previous automatic grill-me behaviour; new tests cover the lifecycle, validation, expansion and locked loaders. 25 + 7 tests.
+- Companion preset bundle: `dsh-capability-pool-preset` (separate workspace package).
+
 ## 1.4.1 — 2026-12-26
 
 - Исправление: в ожидании асинхронной карточки гейт закрывал и внешний транспорт `run_code`, поэтому модель не могла даже вызвать `grill_me`; теперь транспорт и `grill_me` доступны, а вложенные инструменты по-прежнему заблокированы до ответа.

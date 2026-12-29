@@ -1,6 +1,6 @@
 # Установка dsh-grill-me — автоматический grill-me с гейтом старта
 
-Пакет: `dsh-grill-me` · версия `1.4.1` · совместимость с DSH `^0.4.0-rc.1`. Для DSH 0.4 требуется Node.js 24.22.3+ (или 26.13.1+).
+Пакет: `dsh-grill-me` · версия `2.0.0` · совместимость с DSH `^0.4.0-rc.1`. Для DSH 0.4 требуется Node.js 24.22.3+ (или 26.13.1+).
 
 ## Требования
 
@@ -10,14 +10,14 @@
 ## 1. Установка из GitHub Release (рекомендуется)
 
 1. Скачайте на странице релизов
-   [`dsh-grill-me-1.4.1.tgz`](https://github.com/alexeybratilov-hub/dsh-grill-me/releases/latest) и файл
+   [`dsh-grill-me-2.0.0.tgz`](https://github.com/alexeybratilov-hub/dsh-grill-me/releases/latest) и файл
    `SHA256SUMS` из того же релиза.
 2. Проверьте целостность архива. В PowerShell:
 
    ```powershell
-   $file = '.\dsh-grill-me-1.4.1.tgz'
+   $file = '.\dsh-grill-me-2.0.0.tgz'
    (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
-   Select-String -Path .\SHA256SUMS -Pattern ([regex]::Escape('dsh-grill-me-1.4.1.tgz'))
+   Select-String -Path .\SHA256SUMS -Pattern ([regex]::Escape('dsh-grill-me-2.0.0.tgz'))
    ```
 
    Строка в `SHA256SUMS` должна содержать тот же SHA-256 (сравнение без учёта регистра).
@@ -25,7 +25,7 @@
 3. Установите пакет в профиль DSH (обычно `desktop`):
 
    ```powershell
-   dsh plugin --profile desktop add .\dsh-grill-me-1.4.1.tgz
+   dsh plugin --profile desktop add .\dsh-grill-me-2.0.0.tgz
    ```
 
    Для другого профиля замените `desktop` на его имя. Если команда `dsh` недоступна в PATH, используйте Plugin Manager в DSH (Plugins → добавить плагин → локальный путь) или `plugin_manager` `action: install_bundle` с абсолютным путём к распакованной папке/архиву.
@@ -55,7 +55,7 @@ dsh plugin --profile desktop add .
 
   ```powershell
   dsh plugin --profile desktop remove dsh-grill-me
-  dsh plugin --profile desktop add .\dsh-grill-me-1.4.1.tgz
+  dsh plugin --profile desktop add .\dsh-grill-me-2.0.0.tgz
   ```
 
   Пользовательские данные плагина при этом обычно сохраняются (см. раздел «Безопасность и данные»).

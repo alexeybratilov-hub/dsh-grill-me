@@ -1,8 +1,8 @@
 {
   "name": "dsh-grill-me",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "private": true,
-  "description": "Automatic 'grill me' plugin for DSH: after every direct user request a per-turn start gate forces grill_me (or frontierEmpty:true when fully specified) to be the first tool call. The card is non-blocking and returns pending; answers arrive by follow-up, so long user replies do not hit the run_code timeout. /grill-me off mutes the gate for the session.",
+  "description": "Automatic 'grill me' plugin for DSH. In ordinary presets: per-turn start gate forces grill_me (or frontierEmpty:true) first. In the capability-pool preset (2.0): a router-first lightweight start, compact capability catalog, hard session allowlist and on-demand pool expansion through load_plugin/load_skill.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -12,6 +12,7 @@
   },
   "files": [
     "index.js",
+    "capability-pool.js",
     "cordis.patch.yml",
     "skills",
     "references",
@@ -23,6 +24,7 @@
     "THIRD_PARTY_NOTICES.md",
     "LICENSE",
     "tests/plugin.test.mjs",
+    "tests/capability-pool.test.mjs",
     "INSTALL.md"
   ],
   "scripts": {
